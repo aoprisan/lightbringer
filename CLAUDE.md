@@ -264,11 +264,18 @@ be ported to all five:
 ### Service worker cache versioning
 
 `sw.js` is the offline app-shell cache for the **class-select hub and all five games**, with an explicit
-`ASSETS` list and a `CACHE` version string (currently `lightbringer-v123`). It is **network-first for the
+`ASSETS` list and a `CACHE` version string (currently `lightbringer-v126`). It is **network-first for the
 shells** (`isShell`: `/`, `index.html`, `pentagram.html`, `pentagram.js`, `necro.html`, `necro.js`,
 `eldritch.html`, `eldritch.js`, `werewolf.html`, `werewolf.js`, `bomber.html`, `bomber.js`) so the freshest code always wins online, and **cache-first** for the heavy, slow-changing
-art/icons (what makes the game playable offline). `addAll()` rejects the whole install if any listed asset
-404s, so every file in `ASSETS` must exist.
+art/icons (what makes the game playable offline). The shell wait is capped (`SHELL_TIMEOUT_MS`) so a dead
+connection falls back to the cache too. Every file in `ASSETS` must exist.
+
+**The install is two-tier.** Everything outside `art/` is `CORE`, installed atomically with `addAll()` (one
+404 rejects it). The ~300 MB of `art/` is filled in file by file afterwards (`fillArt`, triggered by the
+`"fill-art"` message each shell posts on load; it resumes where it left off), and the previous version's
+cache is kept as a fallback until its art is fully replaced. **Only ever delete caches starting with
+`lightbringer-`**: the origin is shared with other games on the same github.io, and wiping them breaks their
+offline play. The in-game **Update** button likewise never deletes anything.
 
 **When you add/rename a shipped asset, add it to `ASSETS` AND bump `CACHE`** (e.g. `v83` → `v84`).
 Recompiling any `.ts` changes the bytes of the shipped `.js`, so **bump `CACHE` when a code change ships**.

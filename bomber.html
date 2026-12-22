@@ -388,7 +388,7 @@
       <a class="xlink sib" id="necro-link" href="./necro.html" title="The Necromancer's March — the inversion game in this world" style="color:#3cff8a;">The Necromancer's March</a>
       <a class="xlink sib" id="watcher-link" href="./eldritch.html" title="The Watcher at the Threshold — the Lovecraftian game in this world" style="color:#7ad8ff;">The Watcher at the Threshold</a>
       <a class="xlink sib" id="werewolf-link" href="./werewolf.html" title="The Moon's Hunger — the werewolf game in this world" style="color:#cdd6ea;">The Moon's Hunger</a>
-      <button id="refresh" title="Clear the offline cache and reload — forces the newest version of the game">Update</button>
+      <button id="refresh" title="Reload with the newest version of the game (needs a connection; your offline copy is kept)">Update</button>
     </div>
   </header>
 
@@ -435,6 +435,11 @@
   if (!window.Capacitor && "serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
+      // Ask the worker to finish caching the art (resumes where it left off).
+      var sw = navigator.serviceWorker;
+      var fill = function () { sw.ready.then(function (r) { if (r.active) r.active.postMessage("fill-art"); }); };
+      sw.addEventListener("controllerchange", fill);
+      fill();
     });
   }
   </script>

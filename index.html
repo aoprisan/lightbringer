@@ -220,6 +220,11 @@
   if (!window.Capacitor && "serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
+      // Ask the worker to finish caching the art (resumes where it left off).
+      var sw = navigator.serviceWorker;
+      var fill = function () { sw.ready.then(function (r) { if (r.active) r.active.postMessage("fill-art"); }); };
+      sw.addEventListener("controllerchange", fill);
+      fill();
     });
   }
 </script>
