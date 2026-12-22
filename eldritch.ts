@@ -2546,20 +2546,24 @@ function start(): void {
 
   byId("reset").addEventListener("click", () => showPicker());
 
+  // Fetch the newest deployed version. The shell is network-first, so a reload is
+  // enough to pick it up. This must never delete the offline copy: pressed with no
+  // connection, that would leave the player with no game at all — so the server is
+  // probed first and, when unreachable, nothing changes. (Verbatim in all five.)
   const refreshBtn = byId("refresh");
   refreshBtn.addEventListener("click", async () => {
+    const label = refreshBtn.textContent;
     refreshBtn.textContent = "Updating…";
     try {
-      if (typeof caches !== "undefined") {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-      if ("serviceWorker" in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-    } catch { /* best effort — reload regardless */ }
-    location.reload();
+      const probe = await fetch("./sw.js", { cache: "no-store" });
+      if (!probe.ok) throw new Error("unreachable");
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update();
+      location.reload();
+    } catch {
+      refreshBtn.textContent = "Offline";
+      setTimeout(() => { refreshBtn.textContent = label; }, 2000);
+    }
   });
 
   setupZoom();

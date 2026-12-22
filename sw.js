@@ -1,7 +1,11 @@
 // Service worker for The Light-Bringer.
 // App-shell caching so the game is fully playable offline once visited.
 // Bump CACHE when shipping new assets to retire the old cache.
-const CACHE = "lightbringer-v125";
+const CACHE = "lightbringer-v126";
+// Cache storage is shared by EVERY site on the origin (all of <user>.github.io),
+// so only ever touch caches carrying our own prefix — anything else belongs to a
+// neighbouring game and deleting it breaks that game's offline play.
+const CACHE_PREFIX = "lightbringer-";
 
 const ASSETS = [
   // The class-select hub — the unified front door (root). Network-first like the
@@ -248,24 +252,76 @@ const ASSETS = [
   "./art/vesper/shrine.png",
 ];
 
+// The install is split in two, because addAll() is all-or-nothing and the full
+// list is ~305 MB: a single dropped request used to throw away the whole install
+// and leave NO offline play. CORE (code, manifests, icons — a few MB) installs
+// atomically; the painted art is optional (every sprite has a vector fallback)
+// and is filled in file by file afterwards, resuming wherever it left off.
+const isArt = (u) => u.startsWith("./art/");
+const CORE = ASSETS.filter((u) => !isArt(u));
+const ART = ASSETS.filter(isArt);
+
+const ourCaches = async () => (await caches.keys()).filter((k) => k.startsWith(CACHE_PREFIX));
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     // `cache: "reload"` makes each precache fetch bypass the browser's HTTP
     // cache, so a new SW version stores the freshly-deployed files — not the
     // stale copies the browser may still be holding from before the deploy.
     caches.open(CACHE)
-      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" }))))
+      .then((c) => c.addAll(CORE.map((u) => new Request(u, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
 
+// Old caches are NOT dropped here: they still hold the art, and serve it offline
+// until fillArt() has replaced every file.
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil(self.clients.claim());
 });
+
+// Every page asks for this on load (and again when a new worker takes over).
+self.addEventListener("message", (event) => {
+  if (event.data === "fill-art") event.waitUntil(fillArt());
+});
+
+let filling = null;
+function fillArt() {
+  if (!filling) filling = runFill().finally(() => { filling = null; });
+  return filling;
+}
+
+async function runFill() {
+  const cache = await caches.open(CACHE);
+  const queue = [];
+  for (const u of ART) if (!(await cache.match(u))) queue.push(u);
+  const old = (await ourCaches()).filter((k) => k !== CACHE);
+  let missed = 0;
+  const worker = async () => {
+    for (let u = queue.shift(); u; u = queue.shift()) {
+      try {
+        // "no-cache" revalidates: unchanged art costs a 304, not a re-download.
+        const res = await fetch(new Request(u, { cache: "no-cache" }));
+        if (!res.ok) { missed++; continue; }
+        await cache.put(u, res);
+        // Superseded — free the old copy at once so two sets never pile up.
+        for (const k of old) await (await caches.open(k)).delete(u);
+      } catch { missed++; } // offline or out of quota: the next page load resumes
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (!missed) await Promise.all(old.map((k) => caches.delete(k)));
+}
+
+// Look in the current cache first, then in any older one still awaiting its art.
+// The query is ignored so a ?duel=<token> link opens its own game offline.
+async function fromCache(req) {
+  for (const k of [CACHE, ...(await ourCaches()).filter((n) => n !== CACHE)]) {
+    const hit = await (await caches.open(k)).match(req, { ignoreSearch: true });
+    if (hit) return hit;
+  }
+  return undefined;
+}
 
 // The app shell — the pages and the compiled game modules — is the *code*, and
 // it changes on every deploy. Pinning it cache-first means a shipped fix stays
@@ -285,36 +341,52 @@ function isShell(url) {
     url.pathname.endsWith("/proto/sineater-proto.html") || url.pathname.endsWith("/proto/litany-sim.mjs");
 }
 
+// A connection that is up but dead (captive portal, one bar of signal) neither
+// answers nor fails; past this wait the cached shell is served instead.
+const SHELL_TIMEOUT_MS = 3000;
+
+async function store(req, res) {
+  if (!res || res.status !== 200 || res.type !== "basic") return;
+  const url = new URL(req.url);
+  url.search = ""; // one entry per file, not one per duel link
+  await (await caches.open(CACHE)).put(url.href, res);
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/sw.js")) return; // the Update button's online probe
 
   if (isShell(url)) {
     // Network-first: freshest code wins; the cache catches us when offline.
-    event.respondWith(
-      fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html")))
-    );
+    const fresh = fetch(req, { cache: "no-cache" });
+    event.waitUntil(fresh.then((res) => store(req, res.clone())).catch(() => {}));
+    event.respondWith(shellResponse(req, fresh));
     return;
   }
 
   // Cache-first for the heavy, stable assets; fall back to the network and cache it.
-  event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => caches.match("./index.html"));
-    })
-  );
+  event.respondWith((async () => {
+    const hit = await fromCache(req);
+    if (hit) return hit;
+    const res = await fetch(req); // offline: a plain failure, so the vector fallback draws
+    event.waitUntil(store(req, res.clone()).catch(() => {}));
+    return res;
+  })());
 });
+
+async function shellResponse(req, fresh) {
+  let timer;
+  const timeout = new Promise((r) => { timer = setTimeout(r, SHELL_TIMEOUT_MS); });
+  const res = await Promise.race([fresh.catch(() => undefined), timeout]);
+  clearTimeout(timer);
+  if (res) return res;
+  const hit = await fromCache(req);
+  if (hit) return hit;
+  if (req.mode === "navigate") {
+    const hub = await fromCache(new Request("./index.html"));
+    if (hub) return hub;
+  }
+  return fresh; // nothing cached: keep waiting on (or fail with) the network
+}

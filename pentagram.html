@@ -421,7 +421,7 @@
       <a class="sib" id="necro-link" href="./necro.html" title="The Necromancer's March — raise the dead and overrun the village" style="pointer-events:auto;font-size:10.5px;letter-spacing:0.1em;padding:4px 8px;color:#3cff8a;opacity:0.7;text-decoration:none;text-transform:uppercase;">The Necromancer's March</a>
       <a class="sib" id="watcher-link" href="./eldritch.html" title="The Watcher at the Threshold — trace the Elder Sign and banish the eldritch host" style="pointer-events:auto;font-size:10.5px;letter-spacing:0.1em;padding:4px 8px;color:#7ad8ff;opacity:0.7;text-decoration:none;text-transform:uppercase;">The Watcher at the Threshold</a>
       <a class="sib" id="werewolf-link" href="./werewolf.html" title="The Moon's Hunger — turn beast under the moon and hunt the village watch" style="pointer-events:auto;font-size:10.5px;letter-spacing:0.1em;padding:4px 8px;color:#cdd6ea;opacity:0.7;text-decoration:none;text-transform:uppercase;">The Moon's Hunger</a>
-      <button id="refresh" title="Clear the offline cache and reload — forces the newest version of the game">Update</button>
+      <button id="refresh" title="Reload with the newest version of the game (needs a connection; your offline copy is kept)">Update</button>
     </div>
   </header>
 
@@ -473,6 +473,11 @@
   if (!window.Capacitor && "serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
+      // Ask the worker to finish caching the art (resumes where it left off).
+      var sw = navigator.serviceWorker;
+      var fill = function () { sw.ready.then(function (r) { if (r.active) r.active.postMessage("fill-art"); }); };
+      sw.addEventListener("controllerchange", fill);
+      fill();
     });
   }
   </script>

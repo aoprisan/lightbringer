@@ -149,7 +149,7 @@ Per-run progress and cross-run legacy are saved to `localStorage`.
 | `werewolf.ts` | **The Moon's Hunger** spinoff — hunt sim + rendering — compiles to `werewolf.js` |
 | `werewolf.html` | The Moon's Hunger page shell |
 | `index.html` | The class-select hub — the front door (pick a class, launch its game), styling, PWA tags |
-| `sw.js` | Service worker — offline app-shell cache (the hub + all four games) |
+| `sw.js` | Service worker — offline app-shell cache (the hub + all five games) |
 | `pentagram.webmanifest`, `necro.webmanifest`, `eldritch.webmanifest`, `werewolf.webmanifest`, `manifest.webmanifest` | Install metadata (The Burning Vigil / The Necromancer's March / The Watcher at the Threshold / The Moon's Hunger / the class-select hub) |
 | `icons/` | Generated PWA icons (`tools/gen-icons.mjs`) |
 | `capacitor.config.json` | Native app config (id, name, `webDir: www`) — see [MOBILE.md](MOBILE.md) |
